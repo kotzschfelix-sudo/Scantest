@@ -6,7 +6,9 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "build:windows": "electron-builder --win nsis --publish never"
+    "build:windows": "electron-builder --win nsis --publish never",
+    "build:mac": "electron-builder --mac dmg --universal --publish never",
+    "build:linux": "electron-builder --linux AppImage --x64 --publish never"
   },
   "devDependencies": {
     "electron": "^38.2.0",
@@ -21,7 +23,8 @@
     "files": [
       "main.js",
       "package.json",
-      "icon.ico"
+      "icon.ico",
+      "icon-512.png"
     ],
     "artifactName": "Schullager-Setup.exe",
     "win": {
@@ -39,6 +42,19 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Schullager",
       "runAfterFinish": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "artifactName": "Schullager-macOS-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "icon-512.png",
+      "artifactName": "Schullager-Linux-${arch}.${ext}"
     }
   }
 }
