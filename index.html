@@ -491,7 +491,7 @@ hr{border-top-color:rgba(255,255,255,.10)}
 const SUPABASE_URL = "https://ubwmnlahwgtxzkdzxipk.supabase.co";
 const SUPABASE_KEY = "sb_publishable_sigPCgaFUumWw-f8Tdwysg_m3pj1E1q";
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-let currentUser = null, currentRole = "pending", userRoles = [], isRegister = false, items = [], allItems = [], categories = [], locations = [], movements = [], loans = [], gdtfFiles = [], scanner = null, stocktakeScanner = null, stocktakeScanLocked = false, stocktakeState = undefined, selectedLabels = new Set(), editingItemId = null, editingLocationId = null;
+let currentUser = null, currentRole = "pending", userRoles = [], isRegister = false, items = [], allItems = [], categories = [], locations = [], movements = [], loans = [], gdtfFiles = [], dmxModes = [], scanner = null, stocktakeScanner = null, stocktakeScanLocked = false, stocktakeState = undefined, selectedLabels = new Set(), editingItemId = null, editingLocationId = null;
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = value => new Intl.NumberFormat("de-DE",{maximumFractionDigits:2}).format(Number(value||0));
@@ -542,6 +542,7 @@ async function loadAll(){
  categories=b.data||[];locations=c.data||[];movements=d.data||[];loans=e.data||[];
  const gdtfResult=await db.from("inventory_item_gdtf_files").select("*").order("created_at",{ascending:false});
  gdtfFiles=gdtfResult.data||[];if(gdtfResult.error)console.warn("GDTF-Dateien konnten nicht geladen werden:",gdtfResult.error);
+ const dmxResult=await db.from("inventory_item_dmx_modes").select("*").order("mode_index");dmxModes=dmxResult.data||[];if(dmxResult.error)console.warn("DMX-Modi konnten nicht geladen werden:",dmxResult.error);
  $("itemFormPanel").classList.toggle("hidden",!canManage());document.querySelectorAll(".gdtfManageOnly").forEach(el=>el.classList.toggle("hidden",!canManage()));
  $("categoryForm").classList.toggle("hidden",!canManage());
  $("locationForm").classList.toggle("hidden",!canManage());$("warehouseForm").classList.toggle("hidden",!canManage());
@@ -570,7 +571,7 @@ function renderItems(){
    (canManage()?'<button class="smallbtn" data-move="'+x.id+'">Buchen</button><button class="smallbtn" data-loan="'+x.id+'">Ausleihen</button><button class="smallbtn secondary" data-edit="'+x.id+'">Bearbeiten</button>':'')+
    (canAdminister()?'<button class="smallbtn danger" data-archive="'+x.id+'">Archivieren</button>':'')+
    '<button class="smallbtn secondary" data-print="'+x.id+'">Etikett</button></div>';
- $("itemsTable").innerHTML=rows.length?'<table><thead><tr><th><input id="selectAllLabels" type="checkbox" aria-label="Alle sichtbaren Artikel auswählen"></th><th>Artikel</th><th>Barcode</th><th>Kategorie</th><th>Lagerort</th><th>Bestand</th><th>Status</th><th>Aktionen</th></tr></thead><tbody>'+rows.map(x=>'<tr><td><input type="checkbox" class="label-check" data-label-select="'+x.id+'" aria-label="Etikett für '+esc(x.name)+' auswählen" '+(selectedLabels.has(x.id)?'checked':'')+'></td><td><b>'+esc(x.name)+'</b><div class="muted">'+esc([x.manufacturer,x.model].filter(Boolean).join(" · "))+'</div>'+(gdtfFiles.some(f=>f.item_id===x.id)?'<span class="pill good">GDTF verknüpft</span>':'')+'</td><td><code>'+esc(x.barcode)+'</code></td><td>'+esc(categoryName(x.category_id))+'</td><td>'+esc(locationName(x.location_id))+'</td><td>'+fmt(x.quantity)+' '+esc(x.unit)+(Number(x.min_quantity)>0&&Number(x.quantity)<=Number(x.min_quantity)?' <span class="pill warn">Niedrig</span>':'')+'</td><td><span class="pill '+(x.status==="available"?"good":x.status==="defective"?"bad":"warn")+'">'+esc(statusName(x.status))+'</span></td><td>'+actions(x)+'</td></tr>').join("")+'</tbody></table>':'<div class="empty">Keine passenden Artikel gefunden. Lege oben deinen ersten Artikel an.</div>';
+ $("itemsTable").innerHTML=rows.length?'<table><thead><tr><th><input id="selectAllLabels" type="checkbox" aria-label="Alle sichtbaren Artikel auswählen"></th><th>Artikel</th><th>Barcode</th><th>Kategorie</th><th>Lagerort</th><th>Bestand</th><th>DMX-Modi</th><th>Status</th><th>Aktionen</th></tr></thead><tbody>'+rows.map(x=>'<tr><td><input type="checkbox" class="label-check" data-label-select="'+x.id+'" aria-label="Etikett für '+esc(x.name)+' auswählen" '+(selectedLabels.has(x.id)?'checked':'')+'></td><td><b>'+esc(x.name)+'</b><div class="muted">'+esc([x.manufacturer,x.model].filter(Boolean).join(" · "))+'</div>'+(gdtfFiles.some(f=>f.item_id===x.id)?'<span class="pill good">GDTF verknüpft</span>':'')+'</td><td><code>'+esc(x.barcode)+'</code></td><td>'+esc(categoryName(x.category_id))+'</td><td>'+esc(locationName(x.location_id))+'</td><td>'+fmt(x.quantity)+' '+esc(x.unit)+(Number(x.min_quantity)>0&&Number(x.quantity)<=Number(x.min_quantity)?' <span class="pill warn">Niedrig</span>':'')+'</td><td>'+renderDmxModes(x.id)+'</td><td><span class="pill '+(x.status==="available"?"good":x.status==="defective"?"bad":"warn")+'">'+esc(statusName(x.status))+'</span></td><td>'+actions(x)+'</td></tr>').join("")+'</tbody></table>':'<div class="empty">Keine passenden Artikel gefunden. Lege oben deinen ersten Artikel an.</div>';
  $("itemsTable").querySelectorAll("[data-move]").forEach(b=>b.addEventListener("click",()=>openMovement(b.dataset.move)));
  $("itemsTable").querySelectorAll("[data-loan]").forEach(b=>b.addEventListener("click",()=>openLoan(b.dataset.loan)));
  $("itemsTable").querySelectorAll("[data-edit]").forEach(b=>b.addEventListener("click",()=>startEdit(b.dataset.edit)));
@@ -699,8 +700,39 @@ async function readGdtfMetadata(file){
  if(doc.querySelector("parsererror"))throw new Error("Die description.xml ist ungültig.");
  const fixture=doc.getElementsByTagName("FixtureType")[0];
  if(!fixture)throw new Error("Keine FixtureType-Angaben in der GDTF-Datei gefunden.");
- const attr=(name)=>fixture.getAttribute(name)||"";
- return {name:attr("Name"),manufacturer:attr("Manufacturer"),model:attr("ShortName")||attr("LongName")||attr("Name")};
+ const attr=(node,name)=>node?.getAttribute(name)||"";
+ const children=(node,name)=>Array.from(node?.children||[]).filter(el=>el.localName===name);
+ const fixtureAttr=(name)=>attr(fixture,name);
+ const modesContainer=children(fixture,"DMXModes")[0];
+ const modes=children(modesContainer,"DMXMode").map((mode,index)=>{
+  const channelsContainer=children(mode,"DMXChannels")[0];
+  const channels=children(channelsContainer,"DMXChannel").map((channel,channelIndex)=>{
+   const logicalContainer=children(channel,"LogicalChannels")[0];
+   const logical=children(logicalContainer,"LogicalChannel")[0];
+   const functionContainer=children(logical,"ChannelFunctions")[0];
+   const channelFunction=children(functionContainer,"ChannelFunction")[0];
+   const attribute=attr(logical,"Attribute")||attr(channelFunction,"Attribute")||"Unbekannt";
+   const offset=attr(channel,"Offset")||String(channelIndex+1);
+   const offsets=offset.split(",").map(v=>v.trim()).filter(Boolean);
+   return {offset,attribute,geometry:attr(channel,"Geometry"),dmxBreak:attr(channel,"DMXBreak")||"1",offsetCount:offsets.length};
+  });
+  return {mode_name:attr(mode,"Name")||("Modus "+(index+1)),mode_index:index,channel_count:channels.reduce((sum,ch)=>sum+ch.offsetCount,0),channels};
+ });
+ return {name:fixtureAttr("Name"),manufacturer:fixtureAttr("Manufacturer"),model:fixtureAttr("ShortName")||fixtureAttr("LongName")||fixtureAttr("Name"),dmxModes:modes};
+}
+async function saveDmxModes(itemId,metadata,fileName){
+ const modes=metadata?.dmxModes||[];
+ if(!modes.length)return;
+ const {error:deleteError}=await db.from("inventory_item_dmx_modes").delete().eq("item_id",itemId);
+ if(deleteError)throw deleteError;
+ const rows=modes.map(mode=>({item_id:itemId,mode_name:mode.mode_name,mode_index:mode.mode_index,channel_count:mode.channel_count,channels:mode.channels,source_file_name:fileName}));
+ const {error}=await db.from("inventory_item_dmx_modes").insert(rows);
+ if(error)throw error;
+}
+function renderDmxModes(itemId){
+ const modes=dmxModes.filter(mode=>mode.item_id===itemId);
+ if(!modes.length)return '<span class="muted small">Keine DMX-Daten</span>';
+ return '<details class="dmx-details"><summary>'+modes.length+' Modus/Modi · '+modes.map(m=>Number(m.channel_count)+' CH').join(" / ")+'</summary>'+modes.map(mode=>'<div class="dmx-mode"><b>'+esc(mode.mode_name)+'</b> <span class="muted small">('+Number(mode.channel_count)+' Kanäle)</span><div class="small">'+(mode.channels||[]).map(ch=>'<div>DMX '+esc(ch.offset)+' – '+esc(ch.attribute)+(ch.dmxBreak&&ch.dmxBreak!=="1"?' · Break '+esc(ch.dmxBreak):'')+'</div>').join("")+'</div></div>').join("")+'</details>';
 }
 async function saveGdtfFile(itemId,file,shareUrl){
  validateGdtfFile(file);
@@ -728,7 +760,7 @@ $("gdtfAttachForm").addEventListener("submit",async e=>{
  e.preventDefault();if(!canManage())return;
  const file=$("gdtfAttachFile").files[0],itemId=$("gdtfAttachItem").value,share=validGdtfShareUrl($("gdtfAttachUrl").value.trim());
  if(share===false){message("gdtfAttachMessage","Bitte einen gültigen HTTPS-Link von gdtf-share.com eingeben.","error");return;}
- try{$("gdtfAttachBtn").disabled=true;message("gdtfAttachMessage","Datei wird hochgeladen …");await saveGdtfFile(itemId,file,share);e.target.reset();message("gdtfAttachMessage","GDTF-Datei wurde dem Artikel hinzugefügt.","success");await loadAll();}
+ try{$("gdtfAttachBtn").disabled=true;message("gdtfAttachMessage","Datei wird hochgeladen …");const metadata=await readGdtfMetadata(file);await saveGdtfFile(itemId,file,share);await saveDmxModes(itemId,metadata,file.name);e.target.reset();message("gdtfAttachMessage","GDTF-Datei wurde dem Artikel hinzugefügt.","success");await loadAll();}
  catch(err){message("gdtfAttachMessage","Upload fehlgeschlagen: "+err.message,"error");}
  finally{$("gdtfAttachBtn").disabled=false;}
 });
@@ -743,7 +775,7 @@ $("gdtfImportForm").addEventListener("submit",async e=>{
   const payload={name,barcode:createInventoryBarcode(),manufacturer:$("gdtfImportManufacturer").value.trim()||meta.manufacturer||null,model:$("gdtfImportModel").value.trim()||meta.model||null,quantity:1,unit:"Stück",item_type:"equipment",condition:"good",status:"available",min_quantity:0,description:"Aus GDTF-Datei importiert: "+file.name};
   const {data:item,error}=await db.from("inventory_items").insert(payload).select().single();
   if(error)throw error;
-  await saveGdtfFile(item.id,file,share);
+  await saveGdtfFile(item.id,file,share);await saveDmxModes(item.id,meta,file.name);
   $("gdtfImportForm").reset();message("gdtfImportMessage","Scheinwerfer wurde angelegt und GDTF-Datei gespeichert.","success");await loadAll();
  }catch(err){message("gdtfImportMessage","Import fehlgeschlagen: "+err.message,"error");}
  finally{$("gdtfImportBtn").disabled=false;}
