@@ -351,7 +351,7 @@ hr{border-top-color:rgba(255,255,255,.10)}
    <div class="panel" id="gdtfPanel">
     <h2>GDTF-Dateien & GDTF Share</h2>
     <p class="muted">Hänge GDTF-Dateien an vorhandene Geräte an oder importiere daraus einen neuen Scheinwerfer. Optional kannst du die direkte GDTF-Share-Seite verknüpfen.</p>
-    <div class="two">
+    <div class="two gdtfManageOnly">
      <div>
       <h3>Datei an vorhandenen Artikel anhängen</h3>
       <form id="gdtfAttachForm">
@@ -542,7 +542,7 @@ async function loadAll(){
  categories=b.data||[];locations=c.data||[];movements=d.data||[];loans=e.data||[];
  const gdtfResult=await db.from("inventory_item_gdtf_files").select("*").order("created_at",{ascending:false});
  gdtfFiles=gdtfResult.data||[];if(gdtfResult.error)console.warn("GDTF-Dateien konnten nicht geladen werden:",gdtfResult.error);
- $("itemFormPanel").classList.toggle("hidden",!canManage());$("gdtfPanel").classList.toggle("hidden",!canManage());
+ $("itemFormPanel").classList.toggle("hidden",!canManage());document.querySelectorAll(".gdtfManageOnly").forEach(el=>el.classList.toggle("hidden",!canManage()));
  $("categoryForm").classList.toggle("hidden",!canManage());
  $("locationForm").classList.toggle("hidden",!canManage());$("warehouseForm").classList.toggle("hidden",!canManage());
  renderAll();
