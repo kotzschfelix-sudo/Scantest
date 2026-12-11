@@ -12,6 +12,7 @@
 <title>Schullager – Lagerverwaltung</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <style>
 :root{
@@ -347,6 +348,38 @@ hr{border-top-color:rgba(255,255,255,.10)}
      <p id="itemMessage" class="small" role="status"></p>
     </form>
    </div>
+   <div class="panel" id="gdtfPanel">
+    <h2>GDTF-Dateien & GDTF Share</h2>
+    <p class="muted">Hänge GDTF-Dateien an vorhandene Geräte an oder importiere daraus einen neuen Scheinwerfer. Optional kannst du die direkte GDTF-Share-Seite verknüpfen.</p>
+    <div class="two">
+     <div>
+      <h3>Datei an vorhandenen Artikel anhängen</h3>
+      <form id="gdtfAttachForm">
+       <div class="field"><label for="gdtfAttachItem">Artikel auswählen</label><select id="gdtfAttachItem" required><option value="">Artikel auswählen …</option></select></div>
+       <div class="field"><label for="gdtfAttachFile">GDTF-Datei (.gdtf)</label><input id="gdtfAttachFile" type="file" accept=".gdtf,application/zip" required></div>
+       <div class="field"><label for="gdtfAttachUrl">GDTF-Share-Seite (optional)</label><input id="gdtfAttachUrl" type="url" placeholder="https://gdtf-share.com/..."></div>
+       <button id="gdtfAttachBtn" type="submit">Datei anhängen</button>
+       <p id="gdtfAttachMessage" class="small" role="status"></p>
+      </form>
+     </div>
+     <div>
+      <h3>Neuen Scheinwerfer importieren</h3>
+      <form id="gdtfImportForm">
+       <div class="field"><label for="gdtfImportFile">GDTF-Datei (.gdtf)</label><input id="gdtfImportFile" type="file" accept=".gdtf,application/zip" required></div>
+       <div class="field"><label for="gdtfImportName">Bezeichnung</label><input id="gdtfImportName" maxlength="120" placeholder="Wird aus der Datei übernommen"></div>
+       <div class="grid">
+        <div class="field"><label for="gdtfImportManufacturer">Hersteller</label><input id="gdtfImportManufacturer" maxlength="80"></div>
+        <div class="field"><label for="gdtfImportModel">Modell</label><input id="gdtfImportModel" maxlength="80"></div>
+       </div>
+       <div class="field"><label for="gdtfImportUrl">GDTF-Share-Seite (optional)</label><input id="gdtfImportUrl" type="url" placeholder="https://gdtf-share.com/..."></div>
+       <p class="small muted">Die Angaben werden aus der GDTF-Datei ausgelesen, soweit vorhanden. Du kannst sie vor dem Import anpassen.</p>
+       <button id="gdtfImportBtn" type="submit">Scheinwerfer importieren</button>
+       <p id="gdtfImportMessage" class="small" role="status"></p>
+      </form>
+     </div>
+    </div>
+    <hr><h3>Hinterlegte GDTF-Dateien</h3><div id="gdtfFilesList"></div>
+   </div>
    <div class="panel">
     <h2>Bestand</h2>
     <div class="toolbar">
@@ -458,7 +491,7 @@ hr{border-top-color:rgba(255,255,255,.10)}
 const SUPABASE_URL = "https://ubwmnlahwgtxzkdzxipk.supabase.co";
 const SUPABASE_KEY = "sb_publishable_sigPCgaFUumWw-f8Tdwysg_m3pj1E1q";
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-let currentUser = null, currentRole = "pending", userRoles = [], isRegister = false, items = [], allItems = [], categories = [], locations = [], movements = [], loans = [], scanner = null, stocktakeScanner = null, stocktakeScanLocked = false, stocktakeState = undefined, selectedLabels = new Set(), editingItemId = null, editingLocationId = null;
+let currentUser = null, currentRole = "pending", userRoles = [], isRegister = false, items = [], allItems = [], categories = [], locations = [], movements = [], loans = [], gdtfFiles = [], scanner = null, stocktakeScanner = null, stocktakeScanLocked = false, stocktakeState = undefined, selectedLabels = new Set(), editingItemId = null, editingLocationId = null;
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = value => new Intl.NumberFormat("de-DE",{maximumFractionDigits:2}).format(Number(value||0));
@@ -507,12 +540,14 @@ async function loadAll(){
  const err=[a,b,c,d,e].find(x=>x.error);if(err){console.error(err.error);message("authMessage","Lagerdaten konnten nicht geladen werden: "+err.error.message,"error");return;}
  allItems=a.data||[];items=allItems.filter(x=>!x.archived_at);
  categories=b.data||[];locations=c.data||[];movements=d.data||[];loans=e.data||[];
- $("itemFormPanel").classList.toggle("hidden",!canManage());
+ const gdtfResult=await db.from("inventory_item_gdtf_files").select("*").order("created_at",{ascending:false});
+ gdtfFiles=gdtfResult.data||[];if(gdtfResult.error)console.warn("GDTF-Dateien konnten nicht geladen werden:",gdtfResult.error);
+ $("itemFormPanel").classList.toggle("hidden",!canManage());$("gdtfPanel").classList.toggle("hidden",!canManage());
  $("categoryForm").classList.toggle("hidden",!canManage());
  $("locationForm").classList.toggle("hidden",!canManage());$("warehouseForm").classList.toggle("hidden",!canManage());
  renderAll();
 }
-function renderAll(){renderSelects();renderStats();renderItems();renderCategories();renderLocations();renderHistory();renderRecent();renderLowStock();renderUpcomingReturns();renderLoans();renderUsers();renderStocktake();}
+function renderAll(){renderSelects();renderGdtfSelect();renderGdtfFiles();renderStats();renderItems();renderCategories();renderLocations();renderHistory();renderRecent();renderLowStock();renderUpcomingReturns();renderLoans();renderUsers();renderStocktake();}
 function renderSelects(){
  const opts=(arr,first)=>first+arr.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join("");
  $("itemCategory").innerHTML=opts(categories,'<option value="">Ohne Kategorie</option>');
@@ -626,6 +661,94 @@ async function archiveItem(id){
  if(editingItemId===id)resetItemForm();
  selectedLabels.delete(id);await loadAll();
 }
+
+function renderGdtfSelect(){
+ const select=$("gdtfAttachItem");if(!select)return;
+ const selected=select.value;
+ select.innerHTML='<option value="">Artikel auswählen …</option>'+items.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' · '+esc(x.barcode)+'</option>').join("");
+ if(items.some(x=>x.id===selected))select.value=selected;
+}
+async function renderGdtfFiles(){
+ const host=$("gdtfFilesList");if(!host)return;
+ if(!gdtfFiles.length){host.innerHTML='<p class="empty">Noch keine GDTF-Dateien hinterlegt.</p>';return;}
+ host.innerHTML='<p class="small muted">Dateien werden geladen …</p>';
+ const rows=await Promise.all(gdtfFiles.map(async file=>{
+  const item=allItems.find(x=>x.id===file.item_id);
+  const {data,error}=await db.storage.from("inventory-gdtf").createSignedUrl(file.file_path,3600);
+  return '<div class="actions" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:10px 0"><div><b>'+esc(file.file_name)+'</b><div class="small muted">'+esc(item?.name||"Artikel")+' · '+new Date(file.created_at).toLocaleDateString("de-DE")+'</div></div><div class="actions">'+(data?.signedUrl?'<a class="download-link smallbtn" href="'+esc(data.signedUrl)+'" target="_blank" rel="noopener">GDTF herunterladen</a>':'<span class="small error">'+esc(error?.message||"Download nicht verfügbar")+'</span>')+(file.gdtf_share_url?'<a class="download-link secondary smallbtn" href="'+esc(file.gdtf_share_url)+'" target="_blank" rel="noopener">GDTF Share öffnen</a>':'')+(canAdminister()?'<button type="button" class="danger smallbtn" data-gdtf-delete="'+file.id+'">Entfernen</button>':'')+'</div></div>';
+ }));
+ host.innerHTML=rows.join("");
+ host.querySelectorAll("[data-gdtf-delete]").forEach(button=>button.addEventListener("click",()=>deleteGdtfFile(button.dataset.gdtfDelete)));
+}
+function validGdtfShareUrl(value){
+ if(!value)return null;
+ try{const u=new URL(value);if(u.protocol!=="https:"||!(u.hostname==="gdtf-share.com"||u.hostname.endsWith(".gdtf-share.com")))throw new Error();return u.href;}
+ catch{return false;}
+}
+function validateGdtfFile(file){
+ if(!file||!file.name.toLowerCase().endsWith(".gdtf"))throw new Error("Bitte eine Datei mit der Endung .gdtf auswählen.");
+ if(file.size>100*1024*1024)throw new Error("Die GDTF-Datei darf maximal 100 MB groß sein.");
+ return file;
+}
+async function readGdtfMetadata(file){
+ if(!window.JSZip)throw new Error("Der GDTF-Dateileser konnte nicht geladen werden. Bitte Seite neu laden.");
+ const zip=await JSZip.loadAsync(file);
+ const entry=Object.values(zip.files).find(x=>!x.dir&&x.name.toLowerCase().endsWith("description.xml"));
+ if(!entry)throw new Error("In der GDTF-Datei wurde keine description.xml gefunden.");
+ const xml=await entry.async("text"),doc=new DOMParser().parseFromString(xml,"application/xml");
+ if(doc.querySelector("parsererror"))throw new Error("Die description.xml ist ungültig.");
+ const fixture=doc.getElementsByTagName("FixtureType")[0];
+ if(!fixture)throw new Error("Keine FixtureType-Angaben in der GDTF-Datei gefunden.");
+ const attr=(name)=>fixture.getAttribute(name)||"";
+ return {name:attr("Name"),manufacturer:attr("Manufacturer"),model:attr("ShortName")||attr("LongName")||attr("Name")};
+}
+async function saveGdtfFile(itemId,file,shareUrl){
+ validateGdtfFile(file);
+ const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,"_").slice(-120)||"fixture.gdtf";
+ const path=itemId+"/"+crypto.randomUUID()+"-"+safeName;
+ const {error:uploadError}=await db.storage.from("inventory-gdtf").upload(path,file,{contentType:"application/octet-stream",upsert:false});
+ if(uploadError)throw uploadError;
+ const {error:rowError}=await db.from("inventory_item_gdtf_files").insert({item_id:itemId,file_path:path,file_name:file.name,gdtf_share_url:shareUrl,created_by:currentUser.id});
+ if(rowError){await db.storage.from("inventory-gdtf").remove([path]);throw rowError;}
+}
+async function deleteGdtfFile(id){
+ const file=gdtfFiles.find(x=>x.id===id);if(!file||!confirm("Diese GDTF-Datei wirklich entfernen?"))return;
+ const {error}=await db.from("inventory_item_gdtf_files").delete().eq("id",id);
+ if(error){alert("Datei konnte nicht entfernt werden: "+error.message);return;}
+ const removed=await db.storage.from("inventory-gdtf").remove([file.file_path]);
+ if(removed.error)console.warn("Datei-Metadaten gelöscht, Storage-Datei blieb erhalten:",removed.error);
+ await loadAll();
+}
+$("gdtfImportFile").addEventListener("change",async()=>{
+ const file=$("gdtfImportFile").files[0];if(!file)return;
+ try{const meta=await readGdtfMetadata(validateGdtfFile(file));if(!$("gdtfImportName").value)$("gdtfImportName").value=meta.name||file.name.replace(/\.gdtf$/i,"");if(!$("gdtfImportManufacturer").value)$("gdtfImportManufacturer").value=meta.manufacturer;if(!$("gdtfImportModel").value)$("gdtfImportModel").value=meta.model;message("gdtfImportMessage","Datei erkannt. Angaben prüfen und importieren.","success");}
+ catch(err){message("gdtfImportMessage",err.message,"error");}
+});
+$("gdtfAttachForm").addEventListener("submit",async e=>{
+ e.preventDefault();if(!canManage())return;
+ const file=$("gdtfAttachFile").files[0],itemId=$("gdtfAttachItem").value,share=validGdtfShareUrl($("gdtfAttachUrl").value.trim());
+ if(share===false){message("gdtfAttachMessage","Bitte einen gültigen HTTPS-Link von gdtf-share.com eingeben.","error");return;}
+ try{$("gdtfAttachBtn").disabled=true;message("gdtfAttachMessage","Datei wird hochgeladen …");await saveGdtfFile(itemId,file,share);e.target.reset();message("gdtfAttachMessage","GDTF-Datei wurde dem Artikel hinzugefügt.","success");await loadAll();}
+ catch(err){message("gdtfAttachMessage","Upload fehlgeschlagen: "+err.message,"error");}
+ finally{$("gdtfAttachBtn").disabled=false;}
+});
+$("gdtfImportForm").addEventListener("submit",async e=>{
+ e.preventDefault();if(!canManage())return;
+ const file=$("gdtfImportFile").files[0],share=validGdtfShareUrl($("gdtfImportUrl").value.trim());
+ if(share===false){message("gdtfImportMessage","Bitte einen gültigen HTTPS-Link von gdtf-share.com eingeben.","error");return;}
+ try{
+  validateGdtfFile(file);$("gdtfImportBtn").disabled=true;message("gdtfImportMessage","GDTF-Datei wird ausgelesen …");
+  const meta=await readGdtfMetadata(file);
+  const name=$("gdtfImportName").value.trim()||meta.name||file.name.replace(/\.gdtf$/i,"");
+  const payload={name,barcode:createInventoryBarcode(),manufacturer:$("gdtfImportManufacturer").value.trim()||meta.manufacturer||null,model:$("gdtfImportModel").value.trim()||meta.model||null,quantity:1,unit:"Stück",item_type:"equipment",condition:"good",status:"available",min_quantity:0,description:"Aus GDTF-Datei importiert: "+file.name};
+  const {data:item,error}=await db.from("inventory_items").insert(payload).select().single();
+  if(error)throw error;
+  await saveGdtfFile(item.id,file,share);
+  $("gdtfImportForm").reset();message("gdtfImportMessage","Scheinwerfer wurde angelegt und GDTF-Datei gespeichert.","success");await loadAll();
+ }catch(err){message("gdtfImportMessage","Import fehlgeschlagen: "+err.message,"error");}
+ finally{$("gdtfImportBtn").disabled=false;}
+});
+
 $("itemForm").addEventListener("submit",async e=>{
  e.preventDefault();
  const isEditing=!!editingItemId;
