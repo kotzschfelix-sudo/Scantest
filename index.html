@@ -309,7 +309,7 @@ hr{border-top-color:rgba(255,255,255,.10)}
  <section id="appView" class="hidden">
   <div id="pendingAccess" class="panel hidden"><h2>Zugang noch nicht freigeschaltet</h2><p class="muted">Ein Administrator muss deinem Konto zuerst eine Rolle zuweisen. Bis dahin sind keine Lagerdaten sichtbar.</p></div>
   <nav class="no-print" id="tabs">
-   <button class="active" data-tab="dashboard">Übersicht</button><button data-tab="items">Artikel</button><button data-tab="categories">Kategorien</button><button data-tab="locations">Lagerorte</button><button data-tab="history">Bewegungen</button><button data-tab="stocktake">Inventur</button><button data-tab="loans">Ausleihen</button><button data-tab="users" id="usersTab" class="hidden">Benutzer</button><button data-tab="tools">Scanner & Barcodes</button>
+   <button class="active" data-tab="dashboard">Übersicht</button><button data-tab="items">Artikel</button><button data-tab="categories">Kategorien</button><button data-tab="locations">Lagerorte</button><button data-tab="history">Bewegungen</button><button data-tab="stocktake">Inventur</button><button data-tab="loans">Ausleihen</button><button data-tab="packlists">Packlisten</button><button data-tab="users" id="usersTab" class="hidden">Benutzer</button><button data-tab="tools">Scanner & Barcodes</button>
   </nav>
   <section id="tab-dashboard">
    <div class="stats">
@@ -449,6 +449,37 @@ hr{border-top-color:rgba(255,255,255,.10)}
   </section>
 
   <section id="tab-loans" class="hidden"><div class="panel"><h2>Ausleihen & Rückgaben</h2><p class="muted">Ausgegebene Mengen werden direkt vom Bestand abgezogen und Rückgaben wieder eingebucht.</p><div id="loansTable" class="tablewrap"></div></div></section>
+  
+  <section id="tab-packlists" class="hidden">
+   <div class="panel">
+    <h2>Veranstaltungs-Packlisten</h2>
+    <p class="muted">Stelle die benötigte Veranstaltungstechnik zusammen und hake beim Packen jeden Artikel ab. Die Packlisten sind für alle freigeschalteten Benutzer sichtbar.</p>
+    <form id="packListForm">
+     <div class="grid">
+      <div class="field"><label for="packListName">Veranstaltung *</label><input id="packListName" maxlength="120" required placeholder="z. B. Schulkonzert, Theateraufführung"></div>
+      <div class="field"><label for="packListDate">Veranstaltungsdatum</label><input id="packListDate" type="date"></div>
+      <div class="field wide"><label for="packListNotes">Notizen</label><textarea id="packListNotes" maxlength="1000" placeholder="Besonderheiten, Aufbauhinweise …"></textarea></div>
+     </div>
+     <button id="createPackListBtn" type="submit">Packliste erstellen</button>
+     <p id="packListMessage" class="small" role="status"></p>
+    </form>
+   </div>
+   <div class="panel">
+    <h3>Artikel zur Packliste hinzufügen</h3>
+    <div class="grid">
+     <div class="field"><label for="packListSelect">Packliste auswählen</label><select id="packListSelect"><option value="">Zuerst eine Packliste erstellen</option></select></div>
+     <div class="field"><label for="packItemSelect">Artikel</label><select id="packItemSelect"><option value="">Artikel auswählen …</option></select></div>
+     <div class="field"><label for="packItemQuantity">Benötigte Menge</label><input id="packItemQuantity" type="number" min="0.01" step="0.01" value="1"></div>
+     <div class="field"><label for="packItemNote">Notiz zum Artikel</label><input id="packItemNote" maxlength="250" placeholder="z. B. mit Stativ"></div>
+    </div>
+    <button id="addPackItemBtn" type="button">Artikel hinzufügen</button>
+    <p id="packItemMessage" class="small" role="status"></p>
+   </div>
+   <div class="panel">
+    <div class="actions" style="justify-content:space-between"><div><h3 style="margin-bottom:4px">Vorhandene Packlisten</h3><p class="small muted" style="margin:0">Packfortschritt und Artikelliste</p></div><button id="refreshPackLists" class="secondary smallbtn" type="button">Aktualisieren</button></div>
+    <div id="packListsContainer"></div>
+   </div>
+  </section>
   <section id="tab-users" class="hidden"><div class="panel"><h2>Benutzerrechte verwalten</h2><p class="muted">Neue Konten sind zunächst gesperrt. Gib nur berechtigten Personen eine passende Rolle.</p><div id="userRoleTable" class="tablewrap"></div></div></section>
 
   <section id="tab-tools" class="hidden">
@@ -491,7 +522,7 @@ hr{border-top-color:rgba(255,255,255,.10)}
 const SUPABASE_URL = "https://ubwmnlahwgtxzkdzxipk.supabase.co";
 const SUPABASE_KEY = "sb_publishable_sigPCgaFUumWw-f8Tdwysg_m3pj1E1q";
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-let currentUser = null, currentRole = "pending", userRoles = [], isRegister = false, items = [], allItems = [], categories = [], locations = [], movements = [], loans = [], gdtfFiles = [], dmxModes = [], scanner = null, stocktakeScanner = null, stocktakeScanLocked = false, stocktakeState = undefined, selectedLabels = new Set(), editingItemId = null, editingLocationId = null;
+let currentUser = null, currentRole = "pending", userRoles = [], isRegister = false, items = [], allItems = [], categories = [], locations = [], movements = [], loans = [], packLists = [], packListItems = [], gdtfFiles = [], dmxModes = [], scanner = null, stocktakeScanner = null, stocktakeScanLocked = false, stocktakeState = undefined, selectedLabels = new Set(), editingItemId = null, editingLocationId = null;
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = value => new Intl.NumberFormat("de-DE",{maximumFractionDigits:2}).format(Number(value||0));
@@ -527,7 +558,7 @@ async function loadAll(){
  $("tabs").classList.toggle("hidden",currentRole==="pending");
  $("usersTab").classList.toggle("hidden",currentRole!=="admin");
  if(currentRole==="pending"){
-   ["dashboard","items","categories","locations","history","stocktake","loans","users","tools"].forEach(t=>$("tab-"+t).classList.add("hidden"));
+   ["dashboard","items","categories","locations","history","stocktake","loans","packlists","users","tools"].forEach(t=>$("tab-"+t).classList.add("hidden"));
    return;
  }
  const [a,b,c,d,e]=await Promise.all([
@@ -535,11 +566,13 @@ async function loadAll(){
   db.from("inventory_categories").select("*").order("sort_order").order("name"),
   db.from("inventory_locations").select("*").order("name"),
   db.from("inventory_movements").select("*").order("created_at",{ascending:false}).limit(100),
-  db.from("inventory_loans").select("*").order("borrowed_at",{ascending:false}).limit(200)
+  db.from("inventory_loans").select("*").order("borrowed_at",{ascending:false}).limit(200),
+  db.from("inventory_pack_lists").select("*").order("event_date",{ascending:true,nullsFirst:false}).order("created_at",{ascending:false}),
+  db.from("inventory_pack_list_items").select("*").order("sort_order").order("created_at")
  ]);
  const err=[a,b,c,d,e].find(x=>x.error);if(err){console.error(err.error);message("authMessage","Lagerdaten konnten nicht geladen werden: "+err.error.message,"error");return;}
  allItems=a.data||[];items=allItems.filter(x=>!x.archived_at);
- categories=b.data||[];locations=c.data||[];movements=d.data||[];loans=e.data||[];
+ categories=b.data||[];locations=c.data||[];movements=d.data||[];loans=e.data||[];packLists=f.data||[];packListItems=g.data||[];
  const gdtfResult=await db.from("inventory_item_gdtf_files").select("*").order("created_at",{ascending:false});
  gdtfFiles=gdtfResult.data||[];if(gdtfResult.error)console.warn("GDTF-Dateien konnten nicht geladen werden:",gdtfResult.error);
  const dmxResult=await db.from("inventory_item_dmx_modes").select("*").order("mode_index");dmxModes=dmxResult.data||[];if(dmxResult.error)console.warn("DMX-Modi konnten nicht geladen werden:",dmxResult.error);
@@ -548,7 +581,7 @@ async function loadAll(){
  $("locationForm").classList.toggle("hidden",!canManage());$("warehouseForm").classList.toggle("hidden",!canManage());
  renderAll();
 }
-function renderAll(){renderSelects();renderGdtfSelect();renderGdtfFiles();renderStats();renderItems();renderCategories();renderLocations();renderHistory();renderRecent();renderLowStock();renderUpcomingReturns();renderLoans();renderUsers();renderStocktake();}
+function renderAll(){renderSelects();renderGdtfSelect();renderGdtfFiles();renderStats();renderItems();renderCategories();renderLocations();renderHistory();renderRecent();renderLowStock();renderUpcomingReturns();renderLoans();renderPackLists();renderUsers();renderStocktake();}
 function renderSelects(){
  const opts=(arr,first)=>first+arr.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join("");
  $("itemCategory").innerHTML=opts(categories,'<option value="">Ohne Kategorie</option>');
@@ -848,6 +881,78 @@ $("returnForm").addEventListener("submit",async e=>{
  if(error){message("returnMessage",error.message,"error");return;}
  $("returnDialog").close();await loadAll();showTab("loans");
 });
+
+function renderPackLists(){
+ const activeId=$("packListSelect").value;
+ $("packListSelect").innerHTML='<option value="">Packliste auswählen …</option>'+packLists.map(p=>'<option value="'+p.id+'">'+esc(p.event_name)+(p.event_date?' · '+new Date(p.event_date+"T12:00:00").toLocaleDateString("de-DE"):"")+'</option>').join("");
+ if(packLists.some(p=>p.id===activeId))$("packListSelect").value=activeId;
+ $("packItemSelect").innerHTML='<option value="">Artikel auswählen …</option>'+items.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' · '+esc(x.barcode)+' · Bestand: '+fmt(x.quantity)+' '+esc(x.unit)+'</option>').join("");
+ $("packListForm").querySelectorAll("input,textarea,button").forEach(el=>{el.disabled=!canManage();});
+ ["packListSelect","packItemSelect","packItemQuantity","packItemNote","addPackItemBtn"].forEach(id=>$(id).disabled=!canManage()||!packLists.length&&id!=="packItemSelect");
+ $("createPackListBtn").disabled=!canManage();
+ $("packListsContainer").innerHTML=packLists.length?packLists.map(p=>{
+  const rows=packListItems.filter(x=>x.pack_list_id===p.id),done=rows.filter(x=>x.is_packed).length,total=rows.length,pct=total?Math.round(done/total*100):0;
+  const itemRows=rows.map(row=>{
+   const item=allItems.find(x=>x.id===row.item_id);
+   return '<tr><td><label style="display:flex;align-items:center;gap:9px;margin:0"><input type="checkbox" data-pack-check="'+row.id+'" '+(row.is_packed?'checked':'')+' '+(!canManage()?'disabled':'')+' style="width:auto">'+(row.is_packed?'<span style="text-decoration:line-through;opacity:.65">':'<span>')+esc(item?.name||"Archivierter Artikel")+'</span></label><div class="muted">'+esc(item?.barcode||"")+'</div></td><td>'+fmt(row.quantity)+' '+esc(item?.unit||"Stück")+'</td><td>'+esc(row.note||"—")+'</td><td>'+(canManage()?'<button class="smallbtn danger" data-pack-remove="'+row.id+'">Entfernen</button>':"—")+'</td></tr>';
+  }).join("");
+  const date=p.event_date?new Date(p.event_date+"T12:00:00").toLocaleDateString("de-DE"):"Kein Datum";
+  return '<article class="panel" style="margin:14px 0;padding:18px"><div class="actions" style="justify-content:space-between;align-items:flex-start"><div><h3 style="margin:0 0 5px">'+esc(p.event_name)+'</h3><span class="small muted">'+date+'</span></div><div class="actions">'+(canManage()?'<button class="smallbtn secondary" data-pack-print="'+p.id+'">Drucken</button><button class="smallbtn danger" data-pack-delete="'+p.id+'">Löschen</button>':'')+'</div></div>'+(p.notes?'<p class="small">'+esc(p.notes)+'</p>':'')+'<div style="height:8px;background:rgba(255,255,255,.08);border-radius:99px;overflow:hidden;margin:14px 0 7px"><div style="height:100%;width:'+pct+'%;background:linear-gradient(90deg,#8cebd1,#53c9aa);border-radius:99px"></div></div><p class="small muted">'+done+' von '+total+' Artikeln gepackt · '+pct+' %</p>'+(rows.length?'<div class="tablewrap"><table><thead><tr><th>Artikel / gepackt</th><th>Menge</th><th>Notiz</th><th></th></tr></thead><tbody>'+itemRows+'</tbody></table></div>':'<div class="empty">Noch keine Artikel hinzugefügt.</div>')+'</article>';
+ }).join(""):'<div class="empty">Noch keine Packlisten vorhanden. Erstelle oben eine Packliste für deine nächste Veranstaltung.</div>';
+}
+$("packListForm").addEventListener("submit",async e=>{
+ e.preventDefault();if(!canManage())return;
+ const name=$("packListName").value.trim();if(!name)return;
+ $("createPackListBtn").disabled=true;message("packListMessage","Packliste wird erstellt …");
+ const {data,error}=await db.from("inventory_pack_lists").insert({event_name:name,event_date:$("packListDate").value||null,notes:$("packListNotes").value.trim()||null,created_by:currentUser.id}).select().single();
+ $("createPackListBtn").disabled=false;
+ if(error){message("packListMessage","Erstellen fehlgeschlagen: "+error.message,"error");return;}
+ $("packListForm").reset();await loadAll();$("packListSelect").value=data.id;renderPackLists();message("packListMessage","Packliste wurde erstellt.","success");
+});
+$("addPackItemBtn").addEventListener("click",async()=>{
+ if(!canManage())return;
+ const listId=$("packListSelect").value,itemId=$("packItemSelect").value,quantity=Number($("packItemQuantity").value);
+ if(!listId||!itemId||!Number.isFinite(quantity)||quantity<=0){message("packItemMessage","Bitte Packliste, Artikel und eine gültige Menge auswählen.","error");return;}
+ const existing=packListItems.find(x=>x.pack_list_id===listId&&x.item_id===itemId);
+ const payload={pack_list_id:listId,item_id:itemId,quantity:existing?Number(existing.quantity)+quantity:quantity,note:$("packItemNote").value.trim()||null};
+ const {error}=await db.from("inventory_pack_list_items").upsert(payload,{onConflict:"pack_list_id,item_id"});
+ if(error){message("packItemMessage","Artikel konnte nicht hinzugefügt werden: "+error.message,"error");return;}
+ $("packItemQuantity").value=1;$("packItemNote").value="";await loadAll();$("packListSelect").value=listId;renderPackLists();message("packItemMessage",existing?"Menge wurde zur vorhandenen Position addiert.":"Artikel zur Packliste hinzugefügt.","success");
+});
+$("packListsContainer").addEventListener("change",async e=>{
+ const id=e.target.dataset.packCheck;if(!id||!canManage())return;
+ const checked=e.target.checked;
+ const {error}=await db.from("inventory_pack_list_items").update({is_packed:checked,packed_at:checked?new Date().toISOString():null}).eq("id",id);
+ if(error){alert("Packstatus konnte nicht gespeichert werden: "+error.message);await loadAll();return;}
+ const row=packListItems.find(x=>x.id===id);if(row){row.is_packed=checked;row.packed_at=checked?new Date().toISOString():null;}renderPackLists();
+});
+$("packListsContainer").addEventListener("click",async e=>{
+ const remove=e.target.closest("[data-pack-remove]")?.dataset.packRemove;
+ const del=e.target.closest("[data-pack-delete]")?.dataset.packDelete;
+ const print=e.target.closest("[data-pack-print]")?.dataset.packPrint;
+ if(remove&&canManage()){
+  if(!confirm("Diesen Artikel aus der Packliste entfernen?"))return;
+  const {error}=await db.from("inventory_pack_list_items").delete().eq("id",remove);
+  if(error){alert("Entfernen fehlgeschlagen: "+error.message);return;}await loadAll();return;
+ }
+ if(del&&canManage()){
+  const p=packLists.find(x=>x.id===del);if(!p||!confirm('Packliste "'+p.event_name+'" und alle enthaltenen Positionen löschen?'))return;
+  const {error}=await db.from("inventory_pack_lists").delete().eq("id",del);
+  if(error){alert("Löschen fehlgeschlagen: "+error.message);return;}await loadAll();return;
+ }
+ if(print){printPackList(print);}
+});
+$("refreshPackLists").addEventListener("click",loadAll);
+function printPackList(id){
+ const p=packLists.find(x=>x.id===id);if(!p)return;
+ const rows=packListItems.filter(x=>x.pack_list_id===id);
+ const itemMap=new Map(allItems.map(x=>[x.id,x]));
+ const w=window.open("","_blank","width=900,height=700");
+ if(!w){alert("Der Druckdialog wurde vom Browser blockiert. Bitte Pop-ups für diese Website erlauben.");return;}
+ const escPrint=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ w.document.write('<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Packliste – '+escPrint(p.event_name)+'</title><style>body{font:14px Arial,sans-serif;color:#111;padding:28px}h1{margin-bottom:4px}p{color:#555}.meta{margin-bottom:24px}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px;border-bottom:1px solid #ccc}th{background:#eee}.check{width:24px;height:24px;border:1px solid #777;display:inline-block;vertical-align:middle;margin-right:8px}@media print{body{padding:0}}</style></head><body><h1>'+escPrint(p.event_name)+'</h1><div class="meta">Datum: '+(p.event_date?new Date(p.event_date+"T12:00:00").toLocaleDateString("de-DE"):"Nicht festgelegt")+(p.notes?'<p>'+escPrint(p.notes)+'</p>':'')+'</div><table><thead><tr><th>Gepackt</th><th>Artikel</th><th>Menge</th><th>Notiz</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+(r.is_packed?'☑':'□')+'</td><td>'+escPrint(itemMap.get(r.item_id)?.name||"Archivierter Artikel")+'<br><small>'+escPrint(itemMap.get(r.item_id)?.barcode||"")+'</small></td><td>'+fmt(r.quantity)+' '+escPrint(itemMap.get(r.item_id)?.unit||"Stück")+'</td><td>'+escPrint(r.note||"")+'</td></tr>').join("")+'</tbody></table><script>window.onload=()=>window.print();<\/script></body></html>');
+ w.document.close();
+}
 function renderUsers(){
  if(currentRole!=="admin")return;
  const roles=["pending","viewer","helper","manager","admin"];
@@ -963,7 +1068,7 @@ $("finishStocktake").addEventListener("click",async()=>{
 
 $("tabs").addEventListener("click",e=>{const tab=e.target.dataset.tab;if(tab)showTab(tab);});
 document.querySelectorAll("[data-goto]").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.goto)));
-function showTab(tab){if(tab==="users"&&currentRole!=="admin")return;if(tab!=="stocktake")stopStocktakeCamera();document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));["dashboard","items","categories","locations","history","stocktake","loans","users","tools"].forEach(t=>$("tab-"+t).classList.toggle("hidden",t!==tab));}
+function showTab(tab){if(tab==="users"&&currentRole!=="admin")return;if(tab!=="stocktake")stopStocktakeCamera();document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));["dashboard","items","categories","locations","history","stocktake","loans","packlists","users","tools"].forEach(t=>$("tab-"+t).classList.toggle("hidden",t!==tab));}
 function lookup(value){
  const item=items.find(x=>x.barcode.toLowerCase()===value.trim().toLowerCase());$("scanResult").classList.remove("hidden");
  $("scanResult").innerHTML=item?'<b>'+esc(item.name)+'</b><p class="small">Barcode: '+esc(item.barcode)+'<br>Kategorie: '+esc(categoryName(item.category_id))+'<br>Lagerort: '+esc(locationName(item.location_id))+'<br>Bestand: '+fmt(item.quantity)+' '+esc(item.unit)+'<br>Status: '+esc(statusName(item.status))+'</p><button id="scanBook">Lagerbewegung buchen</button>':'<b>Kein Artikel gefunden</b><p class="small">Für den Barcode '+esc(value)+' ist noch kein Artikel gespeichert.</p>';
