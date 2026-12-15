@@ -476,6 +476,14 @@ hr{border-top-color:rgba(255,255,255,.10)}
     <p id="packItemMessage" class="small" role="status"></p>
    </div>
    <div class="panel">
+    <h3>Artikel direkt einpacken</h3>
+    <p class="muted">Wähle oben eine Packliste aus und scanne anschließend die Barcodes. Passende Artikel werden automatisch als gepackt markiert.</p>
+    <div class="field"><label for="packScanInput">Barcode scannen (USB-Scanner oder manuelle Eingabe)</label><input id="packScanInput" autocomplete="off" placeholder="Barcode scannen und Enter drücken"></div>
+    <div class="actions"><button id="packScanFocus" class="secondary" type="button">Scanner-Feld aktivieren</button><button id="packCameraStart" type="button">Kamera starten</button><button id="packCameraStop" class="secondary" type="button" disabled>Kamera stoppen</button></div>
+    <div id="packReader" style="max-width:440px;margin:14px 0;overflow:hidden;border-radius:14px;background:#fff"></div>
+    <p id="packScanStatus" class="small" role="status">Bereit. Packliste auswählen und Artikel scannen.</p>
+   </div>
+   <div class="panel">
     <div class="actions" style="justify-content:space-between"><div><h3 style="margin-bottom:4px">Vorhandene Packlisten</h3><p class="small muted" style="margin:0">Packfortschritt und Artikelliste</p></div><button id="refreshPackLists" class="secondary smallbtn" type="button">Aktualisieren</button></div>
     <div id="packListsContainer"></div>
    </div>
@@ -522,7 +530,7 @@ hr{border-top-color:rgba(255,255,255,.10)}
 const SUPABASE_URL = "https://ubwmnlahwgtxzkdzxipk.supabase.co";
 const SUPABASE_KEY = "sb_publishable_sigPCgaFUumWw-f8Tdwysg_m3pj1E1q";
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-let currentUser = null, currentRole = "pending", userRoles = [], isRegister = false, items = [], allItems = [], categories = [], locations = [], movements = [], loans = [], packLists = [], packListItems = [], gdtfFiles = [], dmxModes = [], scanner = null, stocktakeScanner = null, stocktakeScanLocked = false, stocktakeState = undefined, selectedLabels = new Set(), editingItemId = null, editingLocationId = null;
+let currentUser = null, currentRole = "pending", userRoles = [], isRegister = false, items = [], allItems = [], categories = [], locations = [], movements = [], loans = [], packLists = [], packListItems = [], gdtfFiles = [], dmxModes = [], scanner = null, packScanner = null, packScanLastValue = "", packScanLastAt = 0, stocktakeScanner = null, stocktakeScanLocked = false, stocktakeState = undefined, selectedLabels = new Set(), editingItemId = null, editingLocationId = null;
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = value => new Intl.NumberFormat("de-DE",{maximumFractionDigits:2}).format(Number(value||0));
@@ -890,6 +898,7 @@ function renderPackLists(){
  $("packListForm").querySelectorAll("input,textarea,button").forEach(el=>{el.disabled=!canManage();});
  ["packListSelect","packItemSelect","packItemQuantity","packItemNote","addPackItemBtn"].forEach(id=>$(id).disabled=!canManage()||!packLists.length&&id!=="packItemSelect");
  $("createPackListBtn").disabled=!canManage();
+ ["packScanInput","packScanFocus","packCameraStart"].forEach(id=>$(id).disabled=!canManage()||!packLists.length);
  $("packListsContainer").innerHTML=packLists.length?packLists.map(p=>{
   const rows=packListItems.filter(x=>x.pack_list_id===p.id),done=rows.filter(x=>x.is_packed).length,total=rows.length,pct=total?Math.round(done/total*100):0;
   const itemRows=rows.map(row=>{
@@ -941,6 +950,53 @@ $("packListsContainer").addEventListener("click",async e=>{
   if(error){alert("Löschen fehlgeschlagen: "+error.message);return;}await loadAll();return;
  }
  if(print){printPackList(print);}
+});
+async function processPackScan(raw){
+ const value=String(raw||"").trim();
+ if(!value)return;
+ if(!canManage()){message("packScanStatus","Du hast keine Berechtigung, Packpositionen als gepackt zu markieren.","error");return;}
+ const listId=$("packListSelect").value;
+ if(!listId){message("packScanStatus","Bitte zuerst oben eine Packliste auswählen.","error");return;}
+ const item=items.find(x=>String(x.barcode||"").toLowerCase()===value.toLowerCase());
+ if(!item){message("packScanStatus","Kein Artikel mit dem Barcode "+value+" gefunden.","error");return;}
+ const row=packListItems.find(x=>x.pack_list_id===listId&&x.item_id===item.id);
+ if(!row){message("packScanStatus",item.name+" gehört nicht zu dieser Packliste.","error");return;}
+ if(row.is_packed){message("packScanStatus",item.name+" ist bereits als gepackt markiert.","");return;}
+ const stamp=new Date().toISOString();
+ const {error}=await db.from("inventory_pack_list_items").update({is_packed:true,packed_at:stamp}).eq("id",row.id);
+ if(error){message("packScanStatus","Packstatus konnte nicht gespeichert werden: "+error.message,"error");return;}
+ row.is_packed=true;row.packed_at=stamp;renderPackLists();
+ message("packScanStatus","✓ "+item.name+" wurde als gepackt markiert.","success");
+}
+$("packScanInput").addEventListener("keydown",async e=>{
+ if(e.key!=="Enter")return;
+ e.preventDefault();
+ const value=e.target.value.trim();e.target.value="";
+ await processPackScan(value);
+});
+$("packScanFocus").addEventListener("click",()=>{$("packScanInput").focus();message("packScanStatus","USB-Scanner bereit. Barcode scannen; Enter wird automatisch verarbeitet.");});
+$("packCameraStart").addEventListener("click",async()=>{
+ if(!window.Html5Qrcode){message("packScanStatus","Scanner-Bibliothek konnte nicht geladen werden.","error");return;}
+ if(packScanner)return;
+ $("packCameraStart").disabled=true;message("packScanStatus","Kamera wird gestartet …");
+ try{
+  packScanner=new Html5Qrcode("packReader");
+  await packScanner.start({facingMode:"environment"},{fps:8,qrbox:{width:260,height:140}},decoded=>{
+   const now=Date.now();
+   if(decoded===packScanLastValue&&now-packScanLastAt<1800)return;
+   packScanLastValue=decoded;packScanLastAt=now;
+   processPackScan(decoded);
+  },()=>{});
+  $("packCameraStop").disabled=false;message("packScanStatus","Kamera aktiv. Barcodes nacheinander scannen.");
+ }catch(err){
+  packScanner=null;$("packCameraStart").disabled=false;
+  message("packScanStatus","Kamera konnte nicht gestartet werden. HTTPS und Kameraberechtigung prüfen.","error");
+ }
+});
+$("packCameraStop").addEventListener("click",()=>{
+ if(packScanner){const s=packScanner;packScanner=null;s.stop().catch(()=>{}).finally(()=>s.clear().catch(()=>{}));}
+ $("packCameraStart").disabled=!canManage()||!packLists.length;$("packCameraStop").disabled=true;
+ message("packScanStatus","Kamera gestoppt.");
 });
 $("refreshPackLists").addEventListener("click",loadAll);
 function printPackList(id){
