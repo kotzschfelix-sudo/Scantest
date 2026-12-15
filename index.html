@@ -570,7 +570,7 @@ async function loadAll(){
   db.from("inventory_pack_lists").select("*").order("event_date",{ascending:true,nullsFirst:false}).order("created_at",{ascending:false}),
   db.from("inventory_pack_list_items").select("*").order("sort_order").order("created_at")
  ]);
- const err=[a,b,c,d,e].find(x=>x.error);if(err){console.error(err.error);message("authMessage","Lagerdaten konnten nicht geladen werden: "+err.error.message,"error");return;}
+ const err=[a,b,c,d,e,f,g].find(x=>x.error);if(err){console.error(err.error);message("authMessage","Lagerdaten konnten nicht geladen werden: "+err.error.message,"error");return;}
  allItems=a.data||[];items=allItems.filter(x=>!x.archived_at);
  categories=b.data||[];locations=c.data||[];movements=d.data||[];loans=e.data||[];packLists=f.data||[];packListItems=g.data||[];
  const gdtfResult=await db.from("inventory_item_gdtf_files").select("*").order("created_at",{ascending:false});
